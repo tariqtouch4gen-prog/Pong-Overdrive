@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PONG: OVERDRIVE</title>
+<style>
+:root{--cyan:#32f5ff;--pink:#ff3ca6;--bg:#070914;--panel:#10162a}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 50% 0%,#17204a 0%,#080b19 55%,#03040a 100%);color:#f5f7ff;font-family:Arial,Helvetica,sans-serif;display:flex;justify-content:center;align-items:center;padding:18px}
+.wrap{width:min(100%,1000px)}header{text-align:center;margin-bottom:14px}h1{font-size:clamp(2rem,6vw,4rem);letter-spacing:.13em;margin:0;font-weight:900;text-shadow:0 0 14px #32f5ff88,0 0 32px #ff3ca655}h1 span{color:var(--cyan)}.sub{color:#9ba8d0;letter-spacing:.28em;font-size:.72rem;margin-top:7px}
+.panel{background:linear-gradient(145deg,#111a32dd,#090d1cdd);border:1px solid #34436c;border-radius:18px;padding:16px;box-shadow:0 18px 60px #0009, inset 0 0 25px #32f5ff0a}
+.top{display:flex;gap:10px;justify-content:space-between;align-items:center;flex-wrap:wrap;margin-bottom:12px}.stats{display:flex;gap:20px;color:#aeb9dd;font-size:.82rem}.stats b{color:white;font-size:1rem}.controls{display:flex;gap:8px;flex-wrap:wrap}button,select{background:#17213c;color:#f4f7ff;border:1px solid #42547d;border-radius:9px;padding:9px 12px;font-weight:700;cursor:pointer}button:hover{border-color:var(--cyan);box-shadow:0 0 12px #32f5ff33}button.primary{background:linear-gradient(100deg,#087e9b,#5844bb);border:0}button:disabled{opacity:.5;cursor:not-allowed}
+canvas{display:block;width:100%;aspect-ratio:16/9;background:#070b19;border:1px solid #26365f;border-radius:12px;touch-action:none}
+.below{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:12px;color:#8e9abd;font-size:.8rem}.key{display:inline-block;border:1px solid #53658c;background:#1a2440;border-radius:5px;padding:3px 7px;color:#fff;margin:0 2px}
+.overlay{position:relative}.message{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;pointer-events:none}.messageBox{background:#080d1deF;border:1px solid #3d5689;border-radius:16px;padding:20px 28px;box-shadow:0 0 35px #32f5ff22;max-width:80%}.messageBox h2{margin:0 0 8px;font-size:clamp(1.2rem,4vw,2rem);letter-spacing:.1em}.messageBox p{margin:0;color:#aeb9d8;line-height:1.5;font-size:.9rem}
+.mobile{display:none;justify-content:space-between;gap:12px;margin-top:12px}.mobile button{flex:1;padding:16px;font-size:1rem;touch-action:none}
+@media(max-width:650px){.mobile{display:flex}.stats{gap:12px}.panel{padding:10px}.top{margin-bottom:8px}.sub{letter-spacing:.16em}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header><h1>PONG: <span>OVERDRIVE</span></h1><div class="sub">NEON ARCADE // ONE MORE ROUND</div></header>
+<main class="panel">
+ <div class="top">
+  <div class="stats"><div>YOU <b id="youScore">0</b></div><div>CPU <b id="cpuScore">0</b></div><div>BEST <b id="best">0</b></div></div>
+  <div class="controls">
+   <select id="difficulty" aria-label="CPU difficulty"><option value="3.1">Easy CPU</option><option value="4.2" selected>Normal CPU</option><option value="5.2">Hard CPU</option><option value="6.1">Expert CPU</option><option value="7">Master CPU</option><option value="8">Impossible CPU</option></select>
+   <select id="arena" aria-label="Arena theme"><option value="nebula">Nebula</option><option value="city">Cyber City</option><option value="inferno">Inferno</option><option value="frost">Frostbite</option></select>
+   <button id="pauseBtn">Pause</button><button class="primary" id="restartBtn">Restart</button>
+  </div>
+ </div>
+ <div class="overlay">
+  <canvas id="game" width="960" height="540" aria-label="Pong game"></canvas>
+  <div class="message" id="message"><div class="messageBox"><h2>READY?</h2><p>Press <b>SPACE</b> or tap START to launch.<br>First to 7 wins.</p><p style="margin-top:12px"><button class="primary" id="startBtn">START GAME</button></p></div></div>
+ </div>
+ <div class="mobile"><button id="upBtn">▲ UP</button><button id="downBtn">▼ DOWN</button></div>
+ <div class="below"><span>MOVE: <span class="key">W</span> <span class="key">S</span> or <span class="key">↑</span> <span class="key">↓</span></span><span>First to 7 • Local arcade mode</span></div>
+</main>
+</div>
+<script>
+(() => {
+const canvas=document.getElementById('game'),ctx=canvas.getContext('2d');
+const W=canvas.width,H=canvas.height, target=7;
+const ui={you:document.getElementById('youScore'),cpu:document.getElementById('cpuScore'),best:document.getElementById('best'),msg:document.getElementById('message'),pause:document.getElementById('pauseBtn')};
+let you=0,cpu=0,best=Number(localStorage.getItem('overdriveBest')||0),running=false,paused=false,ended=false,last=0,keys={};
+ui.best.textContent=best;
+const themes={nebula:{bg:'#080b20',a:'#32f5ff',b:'#ff3ca6',glow:'#624bff'},city:{bg:'#07151b',a:'#48ffb2',b:'#ffb347',glow:'#168caa'},inferno:{bg:'#1a080e',a:'#ff9b38',b:'#ff3d62',glow:'#a52338'},frost:{bg:'#071525',a:'#a9efff',b:'#8b8cff',glow:'#2878c5'}};
+let theme=themes.nebula;
+const player={x:38,y:H/2-58,w:14,h:116,vy:0},enemy={x:W-52,y:H/2-58,w:14,h:116,vy:0};
+let ball={x:W/2,y:H/2,r:10,vx:6,vy:3,trail:[]};
+function resetBall(direction=1){ball.x=W/2;ball.y=H/2;ball.vx=direction*6;ball.vy=(Math.random()-.5)*5;ball.trail=[]}
+function show(title,desc){ui.msg.innerHTML=`<div class="messageBox"><h2>${title}</h2><p>${desc}</p><p style="margin-top:12px"><button class="primary" id="overlayStart"> ${ended?'PLAY AGAIN':'RESUME / START'} </button></p></div>`;ui.msg.style.display='flex';document.getElementById('overlayStart').onclick=()=>{if(ended)resetMatch();running=true;paused=false;ended=false;ui.msg.style.display='none';ui.pause.textContent='Pause';last=performance.now()}}
+function resetMatch(){you=0;cpu=0;updateScore();resetBall(Math.random()<.5?-1:1)}
+function updateScore(){ui.you.textContent=you;ui.cpu.textContent=cpu;ui.best.textContent=best}
+function start(){if(ended)resetMatch();running=true;paused=false;ended=false;ui.msg.style.display='none';ui.pause.textContent='Pause';last=performance.now()}
+function finish(){running=false;ended=true;show(you>=target?'YOU WIN!':'CPU WINS',you>=target?'Arena conquered. Run it back?':'The CPU took this round. One more try?')}
+document.getElementById('startBtn').onclick=start;
+document.getElementById('restartBtn').onclick=()=>{resetMatch();start()};
+ui.pause.onclick=()=>{if(ended)return;if(!running){start();return}paused=!paused;running=!paused;ui.pause.textContent=paused?'Resume':'Pause';if(paused)show('PAUSED','Take a breather. Your match is waiting.');else{ui.msg.style.display='none';last=performance.now()}};
+document.getElementById('difficulty').onchange=()=>{};
+document.getElementById('arena').onchange=e=>{theme=themes[e.target.value]};
+window.addEventListener('keydown',e=>{if(['ArrowUp','ArrowDown',' ','w','s','W','S'].includes(e.key))e.preventDefault();keys[e.key.toLowerCase()]=true;if(e.code==='Space'&&!running)start()});
+window.addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+function bindHold(id,key){const el=document.getElementById(id);el.addEventListener('pointerdown',e=>{e.preventDefault();keys[key]=true});['pointerup','pointerleave','pointercancel'].forEach(ev=>el.addEventListener(ev,()=>keys[key]=false))}
+bindHold('upBtn','arrowup');bindHold('downBtn','arrowdown');
+canvas.addEventListener('pointermove',e=>{const r=canvas.getBoundingClientRect();const y=(e.clientY-r.top)*H/r.height;player.y=y-player.h/2});
+function draw(){
+ ctx.fillStyle=theme.bg;ctx.fillRect(0,0,W,H);
+ // subtle arena grid
+ ctx.strokeStyle='#ffffff0b';ctx.lineWidth=1;
+ for(let x=0;x<W;x+=48){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,H);ctx.stroke()}
+ for(let y=0;y<H;y+=48){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke()}
+ ctx.save();ctx.setLineDash([12,18]);ctx.strokeStyle=theme.a+'55';ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(W/2,18);ctx.lineTo(W/2,H-18);ctx.stroke();ctx.restore();
+ ctx.beginPath();ctx.arc(W/2,H/2,82,0,Math.PI*2);ctx.strokeStyle=theme.glow+'66';ctx.lineWidth=3;ctx.stroke();
+ // goal lanes
+ ctx.fillStyle=theme.a+'0d';ctx.fillRect(0,0,22,H);ctx.fillStyle=theme.b+'0d';ctx.fillRect(W-22,0,22,H);
+ [player,enemy].forEach((p,i)=>{ctx.shadowBlur=22;ctx.shadowColor=i?theme.b:theme.a;ctx.fillStyle=i?theme.b:theme.a;ctx.beginPath();ctx.roundRect(p.x,p.y,p.w,p.h,7);ctx.fill();ctx.shadowBlur=0});
+ ball.trail.forEach((t,i)=>{ctx.globalAlpha=(i+1)/ball.trail.length*.25;ctx.fillStyle=theme.a;ctx.beginPath();ctx.arc(t.x,t.y,ball.r*(i+1)/ball.trail.length,0,Math.PI*2);ctx.fill()});ctx.globalAlpha=1;
+ ctx.shadowBlur=24;ctx.shadowColor='#fff';ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(ball.x,ball.y,ball.r,0,Math.PI*2);ctx.fill();ctx.shadowBlur=0;
+}
+function update(dt){
+ const step=Math.min(dt/16.67,2.2),speed=8.5;
+ if(keys['arrowup']||keys['w'])player.y-=speed*step;
+ if(keys['arrowdown']||keys['s'])player.y+=speed*step;
+ player.y=Math.max(12,Math.min(H-player.h-12,player.y));
+ const diff=Number(document.getElementById('difficulty').value);
+ const targetY=ball.y-enemy.h/2+(ball.vx>0?ball.vy*8:0);
+ const center=enemy.y+enemy.h/2;
+ enemy.y+=Math.max(-diff*step,Math.min(diff*step,targetY-center));
+ enemy.y=Math.max(12,Math.min(H-enemy.h-12,enemy.y));
+ ball.trail.push({x:ball.x,y:ball.y});if(ball.trail.length>9)ball.trail.shift();
+ ball.x+=ball.vx*step;ball.y+=ball.vy*step;
+ if(ball.y-ball.r<8||ball.y+ball.r>H-8){ball.vy*=-1;ball.y=Math.max(ball.r+8,Math.min(H-ball.r-8,ball.y))}
+ if(ball.vx<0&&ball.x-ball.r<player.x+player.w&&ball.x>player.x&&ball.y>player.y-3&&ball.y<player.y+player.h+3){ball.x=player.x+player.w+ball.r;ball.vx=Math.abs(ball.vx)*1.045;ball.vy+=((ball.y-(player.y+player.h/2))/(player.h/2))*3.2}
+ if(ball.vx>0&&ball.x+ball.r>enemy.x&&ball.x<enemy.x+enemy.w&&ball.y>enemy.y-3&&ball.y<enemy.y+enemy.h+3){ball.x=enemy.x-ball.r;ball.vx=-Math.abs(ball.vx)*1.035;ball.vy+=((ball.y-(enemy.y+enemy.h/2))/(enemy.h/2))*2.7}
+ if(ball.x<-20){cpu++;updateScore();if(cpu>=target)finish();else resetBall(1)}
+ if(ball.x>W+20){you++;if(you>best){best=you;localStorage.setItem('overdriveBest',best)}updateScore();if(you>=target)finish();else resetBall(-1)}
+}
+function loop(t){const dt=t-last||16.67;last=t;if(running&&!paused&&!ended)update(dt);draw();requestAnimationFrame(loop)}
+resetBall();updateScore();requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
